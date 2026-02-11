@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>实时汇率</title>
+    <style>
+        :root { --primary: #1e293b; --accent: #10b981; --bg: #f1f5f9; }
+        body { font-family: -apple-system, system-ui, sans-serif; background: var(--bg); display: flex; justify-content: center; padding: 20px; margin: 0; }
+        .card { background: white; padding: 25px; border-radius: 24px; box-shadow: 0 15px 35px rgba(0,0,0,0.1); width: 100%; max-width: 850px; min-height: 80vh; }
+        h2 { text-align: center; color: var(--primary); margin-bottom: 20px; font-weight: 800; }
+        
+        /* 搜索选择器样式 */
+        .add-currency-box { 
+            background: #f8fafc; padding: 15px; border-radius: 12px; margin-bottom: 25px; 
+            display: flex; gap: 10px; align-items: center; border: 1px dashed #cbd5e1;
+        }
+        select { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid #e2e8f0; outline: none; }
+        .add-btn { background: var(--accent); color: white; border: none; padding: 10px 20px; border-radius: 8px; cursor: pointer; font-weight: bold; }
+        .add-btn:hover { opacity: 0.9; }
+
+        .converter-grid { 
+            display: grid; 
+            grid-template-columns: 1fr 1fr; 
+            gap: 20px; 
+        }
+
+        @media (max-width: 600px) { .converter-grid { grid-template-columns: 1fr; } }
+
+        .currency-row { background: #fff; position: relative; }
+        .label-group { display: flex; align-items: center; margin-bottom: 8px; font-size: 0.85rem; color: #475569; font-weight: 600; gap: 6px; }
+        .remove-btn { color: #ff4d4f; cursor: pointer; margin-left: auto; font-size: 0.75rem; }
+
+        .input-wrapper { position: relative; display: flex; align-items: center; }
+        input { 
+            width: 100%; padding: 12px 75px 12px 12px; 
+            border: 2px solid #e2e8f0; border-radius: 12px; 
+            font-size: 1.2rem; font-weight: 700; color: #0f172a; 
+            outline: none; transition: 0.2s;
+        }
+        input:focus { border-color: var(--accent); background: #f0fdf4; }
+        
+        .suffix-group { position: absolute; right: 10px; display: flex; align-items: center; gap: 6px; }
+        .unit-label { color: #94a3b8; font-size: 0.75rem; font-weight: 800; }
+        
+        .chart-link {
+            background: #f8fafc; border-radius: 6px; padding: 4px; display: flex; border: 1px solid #e2e8f0;
+        }
+        .chart-link svg { width: 16px; height: 16px; fill: #64748b; }
+
+        .status-bar { text-align: center; font-size: 0.75rem; color: #94a3b8; margin-top: 30px; padding-top: 15px; border-top: 1px solid #f1f5f9; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>实时汇率联动计算</h2>
+
+    <div class="add-currency-box">
+        <label style="font-size: 0.85rem; color: #64748b;">其他币种：</label>
+        <select id="extra-select">
+            <option value="">-- 选择国家/币种 --</option>
+        </select>
+        <button class="add-btn" onclick="addNewCurrency()">添加</button>
+    </div>
+    
+    <div id="converter-grid" class="converter-grid">
+        </div>
+
+    <div class="status-bar" id="update-msg">连接中...</div>
+</div>
+
+<script>
+    // 初始展示的 8 个常用币种
+    let activeCurrencies = ['CNY', 'AUD', 'USD', 'HKD', 'MYR', 'SGD', 'NZD', 'THB'];
+
+    // GDP 前 50 国家/地区及对应币种 (部分使用欧元)
+    const gdp50 = [
+        { id: 'EUR', name: '欧元区', flag: '🇪🇺' },
+        { id: 'JPY', name: '日本', flag: '🇯🇵' },
+        { id: 'GBP', name: '英国', flag: '🇬🇧' },
+        { id: 'INR', name: '印度', flag: '🇮🇳' },
+        { id: 'BRL', name: '巴西', flag: '🇧🇷' },
+        { id: 'CAD', name: '加拿大', flag: '🇨🇦' },
+        { id: 'KRW', name: '韩国', flag: '🇰🇷' },
+        { id: 'RUB', name: '俄罗斯', flag: '🇷🇺' },
+        { id: 'MXN', name: '墨西哥', flag: '🇲🇽' },
+        { id: 'IDR', name: '印尼', flag: '🇮🇩' },
+        { id: 'SAR', name: '沙特', flag: '🇸🇦' },
+        { id: 'CHF', name: '瑞士', flag: '🇨🇭' },
+        { id: 'TRY', name: '土耳其', flag: '🇹🇷' },
+        { id: 'TWD', name: '台湾', flag: '🇹🇼' },
+        { id: 'PLN', name: '波兰', flag: '🇵🇱' },
+        { id: 'ARS', name: '阿根廷', flag: '🇦🇷' },
+        { id: 'ZAR', name: '南非', flag: '🇿🇦' },
+        { id: 'AED', name: '阿联酋', flag: '🇦🇪' },
+        { id: 'ILS', name: '以色列', flag: '🇮🇱' },
+        { id: 'VND', name: '越南', flag: '🇻🇳' },
+        { id: 'PHP', name: '菲律宾', flag: '🇵🇭' }
+        // ... 其他国家可以按此格式继续添加
+    ];
+
+    // 常用币种的详细信息
+    const baseInfo = {
+        'CNY': { name: '人民币', flag: '🇨🇳' },
+        'AUD': { name: '澳币', flag: '🇦🇺' },
+        'USD': { name: '美金', flag: '🇺🇸' },
+        'HKD': { name: '港币', flag: '🇭🇰' },
+        'MYR': { name: '马币', flag: '🇲🇾' },
+        'SGD': { name: '新加坡币', flag: '🇸🇬' },
+        'NZD': { name: '新西兰币', flag: '🇳🇿' },
+        'THB': { name: '泰铢', flag: '🇹🇭' }
+    };
+
+    let rates = {};
+    const grid = document.getElementById('converter-grid');
+    const select = document.getElementById('extra-select');
+
+    // 初始化下拉框
+    gdp50.forEach(c => {
+        if (!baseInfo[c.id]) {
+            const opt = document.createElement('option');
+            opt.value = c.id;
+            opt.innerText = `${c.flag} ${c.name} (${c.id})`;
+            select.appendChild(opt);
+        }
+    });
+
+    function renderUI() {
+        grid.innerHTML = '';
+        activeCurrencies.forEach((code, index) => {
+            const info = baseInfo[code] || gdp50.find(i => i.id === code);
+            const row = document.createElement('div');
+            row.className = 'currency-row';
+            row.innerHTML = `
+                <div class="label-group">
+                    <span>${index + 1}.</span> 
+                    <span class="flag-icon">${info.flag}</span> 
+                    <span>${info.name}</span>
+                    ${index >= 8 ? `<span class="remove-btn" onclick="removeCurrency('${code}')">移除</span>` : ''}
+                </div>
+                <div class="input-wrapper">
+                    <input type="number" id="${code}" placeholder="0.00" inputmode="decimal">
+                    <div class="suffix-group">
+                        <span class="unit-label">${code}</span>
+                        <a href="https://www.xe.com/currencycharts/?from=${code}&to=CNY" target="_blank" class="chart-link">
+                            <svg viewBox="0 0 24 24"><path d="M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z"/></svg>
+                        </a>
+                    </div>
+                </div>
+            `;
+            grid.appendChild(row);
+            const el = row.querySelector('input');
+            el.oninput = () => sync(code);
+            el.onfocus = (e) => e.target.select();
+            // 如果已有计算好的值，填入
+            if (rates['USD']) {
+                const currentRef = document.querySelector('input:not(#'+code+')');
+                if (currentRef && currentRef.value) sync(currentRef.id);
+            }
+        });
+    }
+
+    async function init() {
+        try {
+            const res = await fetch('https://open.er-api.com/v6/latest/USD');
+            const data = await res.json();
+            rates = data.rates;
+            document.getElementById('update-msg').innerText = "最后更新: " + new Date().toLocaleTimeString();
+            renderUI();
+            document.getElementById('CNY').value = 100;
+            sync('CNY');
+        } catch (e) {
+            document.getElementById('update-msg').innerText = "网络异常";
+        }
+    }
+
+    function sync(originId) {
+        const val = parseFloat(document.getElementById(originId).value);
+        if (isNaN(val)) {
+            activeCurrencies.forEach(c => { if(c !== originId) document.getElementById(c).value = ''; });
+            return;
+        }
+        const usdBase = val / rates[originId];
+        activeCurrencies.forEach(c => {
+            if (c !== originId) {
+                document.getElementById(c).value = (usdBase * rates[c]).toFixed(2);
+            }
+        });
+    }
+
+    function addNewCurrency() {
+        const code = select.value;
+        if (code && !activeCurrencies.includes(code)) {
+            activeCurrencies.push(code);
+            renderUI();
+            // 保持当前的计算数值
+            const firstInput = document.querySelector('input');
+            if (firstInput.value) sync(firstInput.id);
+        }
+    }
+
+    function removeCurrency(code) {
+        activeCurrencies = activeCurrencies.filter(c => c !== code);
+        renderUI();
+    }
+
+    init();
+</script>
+
+</body>
+</html>
